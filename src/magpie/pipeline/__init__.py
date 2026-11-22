@@ -21,13 +21,25 @@ __all__ = ["fetch_pending", "fetch_thumbs", "transcribe_pending", "pull"]
 def pull(store, last: int | None = 30, *, model: str | None = None,
          device: str | None = None, retry: bool = False, delay: float = 1.5,
          progress: Progress | None = None,
-         shortcodes: list[str] | None = None) -> dict:
+         shortcodes: list[str] | None = None,
+         look: bool = False, comments: bool = False) -> dict:
     """Fetch media for the last N saved items, then transcribe them. With
-    `shortcodes`, do that for those posts only."""
-    return {
+    `shortcodes`, do that for those posts only. `comments` also saves the
+    comments worth keeping (through the browser); `look` also reads the text
+    and action off the screen with a local vision model."""
+    out = {
         "fetch": fetch_pending(store, last, retry=retry, delay=delay, progress=progress,
                                shortcodes=shortcodes),
         "transcribe": transcribe_pending(store, last, model=model, device=device,
                                          retry=retry, progress=progress,
                                          shortcodes=shortcodes),
     }
+    if comments:
+        from ..sources.comments import fetch_comments
+
+        out["comments"] = fetch_comments(store, last, shortcodes=shortcodes, progress=progress)
+    if look:
+        from .visual import look_pending
+
+        out["look"] = look_pending(store, last, shortcodes=shortcodes, progress=progress)
+    return out

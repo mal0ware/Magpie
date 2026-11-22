@@ -17,6 +17,8 @@
 const DAEMON_URL = "ws://127.0.0.1:19877/ext";
 const IG_APP_ID = "936619743392459";
 const SAVED_FEED = "https://www.instagram.com/api/v1/feed/saved/posts/";
+const COMMENTS = (id) =>
+  `https://www.instagram.com/api/v1/media/${id}/comments/?can_support_threading=true&permalink_enabled=false`;
 const UNSAVE = (id) => `https://www.instagram.com/api/v1/web/save/${id}/unsave/`;
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 15000;
@@ -91,6 +93,11 @@ async function handleCommand(action, params) {
     if (!/^\d{5,25}$/.test(String(params.media_id || ""))) throw new Error("bad media id");
     const tabId = await ensureInstagramTab();
     return await igRequest(tabId, UNSAVE(params.media_id), "POST");
+  }
+  if (action === "comments") {
+    if (!/^\d{5,25}$/.test(String(params.media_id || ""))) throw new Error("bad media id");
+    const tabId = await ensureInstagramTab();
+    return await igRequest(tabId, COMMENTS(params.media_id), "GET");
   }
   if (action === "release") {
     return { closed: await closeOwnedTab() };

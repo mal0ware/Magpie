@@ -40,7 +40,8 @@ on its card on the extensions page.
 - A tab it opened itself, it closes again: when Magpie says the sync is done,
   or after the tab has gone two minutes unused. A tab you opened, or one of
   its own that you switch to, is left alone.
-- It reads your saved feed. The one change it can make is unsaving a post, and
+- It reads your saved feed, and the comments on a saved post when Magpie asks
+  for them (one `GET /api/v1/media/<id>/comments/` per post). The one change it can make is unsaving a post, and
   only when you pick the post in Magpie and press Unsave (one
   `POST /api/v1/web/save/<id>/unsave/` per post). It never saves, likes, posts
   or follows.

@@ -200,6 +200,8 @@ uv run magpie copy --last 30    # merged transcripts to the clipboard
 | `sync` | Lists saves until it reaches one it already has; the first time, that is all of them. `--limit N` looks at the newest N. `--all` walks your whole saved history again. |
 | `pull` | Downloads then transcribes the last 30. `--last N` changes the count, `--all` does everything, `--retry` takes items that failed before. `pull SHORTCODE...` does just those posts. |
 | `fetch`, `transcribe` | The two halves of `pull`, on their own. With no `--last` they cover everything. |
+| `look` | Reads on-screen text and what is shown, with a local vision model. `--last N`, `--redo`, `--model NAME`. |
+| `comments` | Saves the creator's and the most liked comments. `--last N`, `--redo`. |
 | `copy` | Puts the merged text of the last 30 on the clipboard. `--last N` changes the count, `--stdout` prints it too. |
 | `free SHORTCODE...` | Deletes those posts' video files. `free --keep N` frees every video older than your newest N saves. |
 | `remove SHORTCODE...` | Takes posts out of the roll and deletes their files. |
@@ -235,6 +237,41 @@ CAPTION: the caption, as written
 
 Items are separated by a blank line. A video with no speech gets `(no speech)` as its body. Photo posts keep their caption and have nothing to transcribe.
 
+### More than the transcript
+
+A lot of what a reel says is never spoken. It is on a slide, in a line of code on screen, or in the creator's first comment. **Pull** collects those too, and the block for a post grows to hold them:
+
+```
+================================================================================
+CREATOR: @handle
+URL:     https://www.instagram.com/reel/...
+CAPTION: the caption, as written
+================================================================================
+
+ON-SCREEN TEXT:
+Markov Chains, part 57
+P = np.array([[0.9, 0.1], [0.2, 0.8]])
+
+WHAT IS SHOWN:
+A slide deck with code on the right. A two-state diagram is built up step by step.
+
+COMMENTS:
+- @handle (creator): code is in the repo, link in bio
+- @someone (310 likes): this finally made it click
+
+TRANSCRIPT:
+[0:00] first line of the transcript
+```
+
+- **On-screen text and what is shown.** Magpie takes a few frames from each video, one per shot, and asks a vision model on your own machine to copy out the text and describe what happens. Photo posts and every slide of a carousel are read the same way. This needs [Ollama](https://ollama.com) and a vision model: `ollama pull qwen3.5:9b`. Without Ollama this part is skipped and everything else works. Expect 10 to 30 seconds per post on a 10 GB graphics card.
+- **Comments.** The creator's own comments first, then the most liked, eight at most. They come through the browser extension, one request per post, at most 150 posts per run.
+
+A model reads the frames, so treat that section as a good draft. It copies clear text well and can misread small print or invent a detail in the description.
+
+`magpie look` and `magpie comments` run the two parts on their own. `pull --no-look --no-comments` leaves them out. Opening a single post in the roll only downloads and transcribes it, so it plays quickly; the extras arrive with the next Pull. To use another model, pass `look --model NAME` or set `MAGPIE_VISION_MODEL`.
+
+Carousel slides are downloaded during **Sync**, because Instagram's image links stop working after a few hours. Posts synced before this feature existed need one `magpie sync --all` to get theirs.
+
 ## No extension? Two other ways in
 
 **Instagram's data export.** In Instagram go to Accounts Center → Your information and permissions → Download your information, ask for **Saved** in **JSON** format, and unzip what they send you. Then:
@@ -265,6 +302,9 @@ library/<shortcode>/video.mp4
 library/<shortcode>/thumb.jpg
 library/<shortcode>/transcript.txt
 library/<shortcode>/transcript.json    the same transcript with exact timings
+library/<shortcode>/visual.txt         on-screen text and what is shown
+library/<shortcode>/comments.json      the comments worth keeping
+library/<shortcode>/slide-01.jpg ...   every image of a carousel
 bridge.log, web.log
 ```
 
@@ -292,9 +332,9 @@ Two things are left for you, and uninstall names them: remove **Magpie Bridge** 
 
 ## Going easy on Instagram
 
-Magpie reads your saves. The one thing it can change is unsaving a post, and only when you select it and press **Unsave**. It never saves, likes, follows, comments or posts.
+Magpie reads your saves and, during a Pull, the comments on them. The one thing it can change is unsaving a post, and only when you select it and press **Unsave**. It never saves, likes, follows, comments or posts.
 
-Syncing makes one request per page of saves, waits a few seconds between pages, and stops at the first post it already has. Unsaving makes one request per post with the same kind of pause. If Instagram answers with a rate limit, a login page or a checkpoint, Magpie stops and tells you which. It does not retry.
+Syncing makes one request per page of saves, waits a few seconds between pages, and stops at the first post it already has. Comments take one request per post, with the same pause, and at most 150 posts per run. Unsaving makes one request per post with the same kind of pause. If Instagram answers with a rate limit, a login page or a checkpoint, Magpie stops and tells you which. It does not retry.
 
 The requests it makes are Instagram's own private web API, the one the site uses. It is not an official API. Use Magpie on your own account and at your own risk.
 

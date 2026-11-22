@@ -76,10 +76,46 @@ def cmd_pull(args) -> int:
     from . import pull
 
     r = pull(Store(), args.last, model=args.model, device=args.device,
-             retry=args.retry, progress=_say, shortcodes=args.shortcodes or None)
+             retry=args.retry, progress=_say, shortcodes=args.shortcodes or None,
+             look=not args.no_look, comments=not args.no_comments)
     _summary("fetch", r["fetch"])
     _summary("transcribe", r["transcribe"])
+    if "comments" in r:
+        _comments_summary(r["comments"])
+    if "look" in r:
+        _look_summary(r["look"])
     return 0
+
+
+def _comments_summary(c: dict) -> None:
+    more = f", {c['left']} more next time" if c["left"] else ""
+    _say(f"comments: {c['done']} of {c['total']} posts{more}"
+         + (f". Stopped: {c['stopped']}" if c["stopped"] else ""))
+
+
+def _look_summary(c: dict) -> None:
+    if c["skipped"] and not c["done"]:
+        return  # the reason was already printed
+    _say(f"look: {c['done']} read, {c['none']} with nothing to look at yet, "
+         f"{c['failed']} failed (of {c['total']})")
+
+
+def cmd_look(args) -> int:
+    from .visual import look_pending
+
+    c = look_pending(Store(), args.last, model=args.model, redo=args.redo, progress=_say,
+                     shortcodes=args.shortcodes or None)
+    _look_summary(c)
+    return 0
+
+
+def cmd_comments(args) -> int:
+    from ..sources.comments import fetch_comments
+
+    c = fetch_comments(Store(), args.last, shortcodes=args.shortcodes or None,
+                       redo=args.redo, progress=_say)
+    _comments_summary(c)
+    return 1 if c["stopped"] else 0
 
 
 def cmd_copy(args) -> int:
@@ -126,6 +162,27 @@ def register(sub) -> None:
                    help="everything in the library that still needs it")
     p.add_argument("shortcodes", nargs="*", metavar="SHORTCODE",
                    help="only these posts, even ones freed or failed before")
+    p.add_argument("--no-look", action="store_true",
+                   help="skip reading on-screen text with the vision model")
+    p.add_argument("--no-comments", action="store_true", help="skip fetching comments")
+
+    p = sub.add_parser("look", help="read on-screen text and what is shown, with a local "
+                                    "vision model (Ollama)")
+    p.add_argument("--last", type=int, metavar="N",
+                   help="only the N most recently saved items (default: all)")
+    p.add_argument("--redo", action="store_true", help="look again at posts already read")
+    p.add_argument("--model", help="Ollama vision model (default qwen3.5:9b, "
+                                   "or $MAGPIE_VISION_MODEL)")
+    p.add_argument("shortcodes", nargs="*", metavar="SHORTCODE")
+    p.set_defaults(func=cmd_look)
+
+    p = sub.add_parser("comments", help="save the creator's and the most liked comments "
+                                        "(through the browser extension)")
+    p.add_argument("--last", type=int, metavar="N",
+                   help="only the N most recently saved items (default: all)")
+    p.add_argument("--redo", action="store_true", help="fetch again for posts already done")
+    p.add_argument("shortcodes", nargs="*", metavar="SHORTCODE")
+    p.set_defaults(func=cmd_comments)
     add("copy", cmd_copy, "merged transcripts to the clipboard", last_default=30,
         retry=False).add_argument("--stdout", action="store_true",
                                   help="also print the merged text")

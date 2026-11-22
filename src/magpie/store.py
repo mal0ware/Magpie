@@ -11,7 +11,7 @@ from .models import Item
 
 _COLS = [f.name for f in fields(Item)]
 # Fields a re-listing may refresh on an item we already have.
-_REFRESH = ("video_url", "thumb_url", "caption", "author", "duration", "collection")
+_REFRESH = ("video_url", "thumb_url", "caption", "author", "duration", "collection", "images")
 
 
 def home() -> Path:
@@ -41,6 +41,25 @@ def transcript_path(shortcode: str) -> Path:
     return item_dir(shortcode) / "transcript.txt"
 
 
+def visual_path(shortcode: str) -> Path:
+    """What a vision model read off the frames: on-screen text, then what is shown."""
+    return item_dir(shortcode) / "visual.txt"
+
+
+def comments_path(shortcode: str) -> Path:
+    """JSON list of the comments worth keeping: {"user", "text", "likes", "by_author"}."""
+    return item_dir(shortcode) / "comments.json"
+
+
+def slide_path(shortcode: str, n: int) -> Path:
+    """The n-th image of a carousel, counting from 1."""
+    return item_dir(shortcode) / f"slide-{n:02d}.jpg"
+
+
+def slide_paths(shortcode: str) -> list[Path]:
+    return sorted(item_dir(shortcode).glob("slide-*.jpg"))
+
+
 class Store:
     def __init__(self, path: Path | str | None = None):
         self.db = sqlite3.connect(str(path or home() / "magpie.db"), timeout=30)
@@ -51,8 +70,10 @@ class Store:
         )
         self.db.execute(f"CREATE TABLE IF NOT EXISTS items ({cols})")
         have = {r[1] for r in self.db.execute("PRAGMA table_info(items)")}
-        if "hidden" not in have:  # libraries made before items could be removed
-            self.db.execute("ALTER TABLE items ADD COLUMN hidden DEFAULT 0")
+        for col in _COLS:  # libraries made before a field existed gain its column
+            if col not in have:
+                default = " DEFAULT 0" if col == "hidden" else ""
+                self.db.execute(f"ALTER TABLE items ADD COLUMN {col}{default}")
         self.db.commit()
 
     # -- writes ------------------------------------------------------------

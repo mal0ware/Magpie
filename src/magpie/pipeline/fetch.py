@@ -214,6 +214,38 @@ def fetch_thumbs(store: Store, *, progress: Progress | None = None) -> dict:
     return counts
 
 
+def fetch_slides(store: Store, *, progress: Progress | None = None) -> dict:
+    """Download every image of each carousel that has none on disk yet, so the
+    words on photo slides can be read later. Like thumbnails, the links only
+    work for a few hours after a sync, so `magpie sync` runs this too.
+    Returns {"done", "failed", "skipped", "total"} counted in posts."""
+    import json
+
+    say = progress or (lambda _msg: None)
+    items = [i for i in store.recent(-1) if i.images and not paths.slide_paths(i.shortcode)]
+    counts = {"done": 0, "failed": 0, "skipped": 0, "total": len(items)}
+    misses = 0
+    for n, item in enumerate(items, 1):
+        try:
+            urls = [u for u in json.loads(item.images) if isinstance(u, str)][:20]
+            for k, url in enumerate(urls, 1):
+                download_url(url, paths.slide_path(item.shortcode, k), timeout=20)
+        except Exception:
+            for p in paths.slide_paths(item.shortcode):
+                p.unlink(missing_ok=True)
+            counts["failed"] += 1
+            misses += 1
+            if misses >= THUMB_GIVE_UP:
+                counts["skipped"] = len(items) - n
+                break
+            continue
+        misses = 0
+        counts["done"] += 1
+        if counts["done"] % 10 == 0:
+            say(f"carousel slides: {counts['done']} of {len(items)} posts")
+    return counts
+
+
 # -- the batch -----------------------------------------------------------------
 
 def _select(store: Store, column: str, last: int | None, retry: bool,

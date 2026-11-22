@@ -6,6 +6,7 @@ back for one page and either returns a `Page` or raises `SourceStop`.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -73,9 +74,12 @@ def item_from_media(media: dict) -> Item | None:
         return None
     media_type = media.get("media_type")
     source = media  # where the video lives; a carousel keeps it in a child
+    images = None
     if media_type == 8:
         kind = "carousel"
         children = media.get("carousel_media") or []
+        slides = [t for t in map(_thumb, children) if t]
+        images = json.dumps(slides) if slides else None
         source = next((c for c in children if c.get("video_versions")), {})
         thumb = _thumb(media) or next((t for t in map(_thumb, children) if t), None)
     elif media_type == 2:
@@ -95,6 +99,7 @@ def item_from_media(media: dict) -> Item | None:
         duration=float(duration) if duration else None,
         video_url=_best_video(source),
         thumb_url=thumb,
+        images=images,
     )
 
 

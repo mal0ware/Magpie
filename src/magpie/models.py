@@ -22,6 +22,7 @@ class Item:
     video_url: str | None = None  # CDN url from the listing; expires in hours
     thumb_url: str | None = None  # CDN url from the listing; expires in hours
     collection: str | None = None  # named saved collection, if known
+    images: str | None = None  # JSON list of a carousel's slide image urls; they expire too
     # Set by the store, not by sources:
     saved_seq: int = 0  # higher = saved more recently
     first_seen: float = 0.0

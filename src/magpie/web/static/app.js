@@ -316,6 +316,12 @@ async function loadTranscript(i) {
     const full = await api(`/api/items/${it.shortcode}`);
     if (state.open !== i) return;
     $("vTranscript").textContent = full.transcript || "";
+    const said = (full.comments || []).map((c) =>
+      `@${c.user} (${c.by_author ? "creator" : plural(c.likes, "like")}): ${c.text}`).join("\n\n");
+    for (const [id, text] of [["vSeen", full.visual || ""], ["vComments", said]]) {
+      $(id).textContent = text;
+      $(id).hidden = $(id + "H").hidden = !text;
+    }
     $("vStatus").textContent = full.transcript ? ""
       : fetching === it.shortcode && it.has_video ? "transcribing…" : status || "empty";
     if (it.transcript_status === "failed" && full.error) $("vStatus").textContent = `failed: ${full.error}`;
@@ -395,6 +401,7 @@ async function openViewer(i) {
   if (!it.caption) $("vCaption").textContent = "No caption";
   $("vStatus").textContent = "";
   $("vTranscript").textContent = "";
+  for (const id of ["vSeen", "vSeenH", "vComments", "vCommentsH"]) $(id).hidden = true;
   $("vPrev").hidden = i === 0;
   $("vNext").hidden = i >= state.total - 1;
   $("viewer").hidden = false;

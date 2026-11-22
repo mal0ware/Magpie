@@ -58,8 +58,11 @@ def cmd_sync(args) -> int:
 def _thumbnails() -> None:
     """Every sync ends by fetching the thumbnails that are missing, while the
     links the listing gave us still work. Videos are not touched."""
-    from ..pipeline.fetch import fetch_thumbs
+    from ..pipeline.fetch import fetch_slides, fetch_thumbs
 
+    s = fetch_slides(Store(), progress=print)
+    if s["done"]:
+        print(f"Carousel slides: {s['done']} posts downloaded.")
     c = fetch_thumbs(Store(), progress=print)
     if not c["total"]:
         return

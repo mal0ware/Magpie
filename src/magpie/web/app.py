@@ -101,7 +101,11 @@ async def item(request: Request):
         it = _lookup(s, request.path_params["shortcode"])
     if not it:
         return _error(404, "no such item")
-    return JSONResponse({**_public(it), "transcript": seams.read_transcript(it.shortcode)})
+    from ..pipeline import merge
+
+    return JSONResponse({**_public(it), "transcript": seams.read_transcript(it.shortcode),
+                         "visual": merge.visual_text(it.shortcode),
+                         "comments": merge.comments(it.shortcode)})
 
 
 async def media(request: Request):

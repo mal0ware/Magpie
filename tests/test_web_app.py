@@ -208,11 +208,12 @@ def test_pull_without_a_count_covers_the_whole_library():
 
 
 def test_clicking_a_post_pulls_just_that_post():
-    assert seams.command("pull", {"shortcodes": ["Abc-_1"]})[3:] == ["pull", "--", "Abc-_1"]
+    assert seams.command("pull", {"shortcodes": ["Abc-_1"]})[3:] == [
+        "pull", "--no-look", "--no-comments", "--", "Abc-_1"]
     with pytest.raises(ValueError):
         seams.command("pull", {"shortcodes": []})  # never falls through to --all
     # A shortcode that looks like an option comes after "--", so it stays a name.
-    assert seams.command("pull", {"shortcodes": ["--all"]})[3:] == ["pull", "--", "--all"]
+    assert seams.command("pull", {"shortcodes": ["--all"]})[3:] == ["pull", "--no-look", "--no-comments", "--", "--all"]
 
 
 def test_the_browser_is_never_left_running_an_old_app_js(client):
