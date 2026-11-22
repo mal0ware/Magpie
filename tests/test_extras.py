@@ -46,6 +46,7 @@ def test_tidy_drops_repeats_and_keeps_both_parts():
 
 def test_look_reads_videos_and_slides_and_skips_what_has_no_media(lib, monkeypatch):
     monkeypatch.setattr(visual, "sample_frames", lambda video, out, want=8: [video])
+    monkeypatch.setattr(visual, "shrink", lambda images, out: images)
     slide_path("pic", 1).write_bytes(b"1")
     slide_path("pic", 2).write_bytes(b"2")
     shown = {}
@@ -119,7 +120,7 @@ def test_relisting_refreshes_slide_links(lib):
 # -- comments -----------------------------------------------------------------------
 
 BODY = {"status": "ok", "comments": [
-    {"text": "first!", "user": {"username": "a"}, "comment_like_count": 2},
+    {"text": "first one here", "user": {"username": "a"}, "comment_like_count": 2},
     {"text": "the repo is\n github.com/x/y", "user": {"username": "maker"}, "comment_like_count": 0},
     {"text": "this saved me hours", "user": {"username": "b"}, "comment_like_count": 310},
     {"text": "", "user": {"username": "c"}, "comment_like_count": 999},
@@ -135,7 +136,7 @@ def test_pick_puts_the_creator_first_then_most_liked():
     assert [(r["user"], r["likes"], r["by_author"]) for r in rows] == [
         ("maker", 0, True), ("b", 310, False), ("a", 2, False)]
     assert rows[0]["text"] == "the repo is github.com/x/y"
-    many = {"comments": [{"text": "x" * 900, "user": {"username": f"u{n}"},
+    many = {"comments": [{"text": "word " * 300, "user": {"username": f"u{n}"},
                           "comment_like_count": n} for n in range(30)]}
     kept = comments.pick(many, "")
     assert len(kept) == comments.KEEP and len(kept[0]["text"]) == comments.MAX_CHARS
@@ -190,7 +191,7 @@ def test_merged_text_carries_screen_comments_and_transcript(lib):
     assert "CAPTION: cap" in head
     assert body == ("\n\nON-SCREEN TEXT:\nStep 1\n\nWHAT IS SHOWN:\nA demo.\n\n"
                     "COMMENTS:\n- @maker (creator): the repo is github.com/x/y\n"
-                    "- @b (310 likes): this saved me hours\n- @a (2 likes): first!\n\n"
+                    "- @b (310 likes): this saved me hours\n- @a (2 likes): first one here\n\n"
                     "TRANSCRIPT:\n[0:00] hello")
     # a photo post: no speech, but its slides were read
     visual_path("pic").write_text("ON-SCREEN TEXT:\nRule of 72\n", encoding="utf-8")
@@ -202,3 +203,21 @@ def test_a_click_on_one_post_skips_the_slow_extras():
     assert seams.command("pull", {"shortcodes": ["a"]})[3:] == [
         "pull", "--no-look", "--no-comments", "--", "a"]
     assert seams.command("pull", {})[3:] == ["pull", "--all"]
+
+
+def test_too_many_images_for_one_question_are_asked_in_two_halves(lib, monkeypatch):
+    monkeypatch.setattr(visual, "shrink", lambda images, out: images)
+    for n in (1, 2, 3, 4):
+        slide_path("pic", n).write_bytes(b"s")
+    asked = []
+
+    def ask(model, images):
+        asked.append(len(images))
+        if len(images) == 4:
+            raise RuntimeError("Ollama answered HTTP 400: exceeds the available context size")
+        return f"ON-SCREEN TEXT:\nhalf {len(asked)}\nWHAT IS SHOWN:\nSlides."
+
+    assert visual.look_pending(lib, shortcodes=["pic"], ask=ask)["done"] == 1
+    assert asked == [4, 2, 2]
+    text = visual_path("pic").read_text(encoding="utf-8")
+    assert "half 2\nhalf 3" in text and text.count("Slides.") == 2

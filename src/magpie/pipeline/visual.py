@@ -89,6 +89,20 @@ def sample_frames(video: Path, out: Path, want: int = MAX_FRAMES) -> list[Path]:
     return got
 
 
+def shrink(images: list[Path], out: Path) -> list[Path]:
+    """Copies of still images no taller or wider than 960 px. A full-size
+    carousel slide costs the model several thousand tokens; seven of them
+    do not fit in its context. An image ffmpeg cannot read is passed as it is."""
+    small = []
+    for n, src in enumerate(images):
+        dst = out / f"p{n:02d}.jpg"
+        _run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf",
+              "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
+              "-q:v", "4", str(dst)])
+        small.append(dst if dst.is_file() and dst.stat().st_size else src)
+    return small
+
+
 def ask_ollama(model: str, images: list[Path], timeout: float = 600) -> str:
     body = {
         "model": model, "stream": False, "think": False,
@@ -154,13 +168,13 @@ def images_for(item: Item, workdir: Path) -> list[Path]:
     if item.media_status == DONE and video.is_file():
         frames = sample_frames(video, workdir)
         if slides:  # a carousel with one video among photos: some of each
-            return frames[:MAX_FRAMES // 2] + slides[:MAX_FRAMES // 2 + 1]
+            return frames[:MAX_FRAMES // 2] + shrink(slides[:MAX_FRAMES // 2 + 1], workdir)
         return frames
     if slides:
-        return slides[:MAX_FRAMES + 2]
+        return shrink(slides[:MAX_FRAMES + 2], workdir)
     thumb = paths.thumb_path(sc)
     if item.kind in ("image", "carousel") and thumb.is_file() and thumb.stat().st_size:
-        return [thumb]
+        return shrink([thumb], workdir)
     return []
 
 
@@ -172,7 +186,14 @@ def look_item(item: Item, model: str,
         images = images_for(item, Path(tmp))
         if not images:
             return "none"
-        answer = tidy(ask(model, images))
+        try:
+            answer = tidy(ask(model, images))
+        except RuntimeError as e:
+            if "context size" not in str(e) or len(images) < 2:
+                raise
+            # Too much for one question: ask about each half and join the answers.
+            half = len(images) // 2
+            answer = tidy(ask(model, images[:half]) + "\n" + ask(model, images[half:]))
     paths.visual_path(item.shortcode).write_text((answer or EMPTY) + "\n", encoding="utf-8")
     return "done"
 

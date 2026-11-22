@@ -36,6 +36,8 @@ def pick(body: dict, author: str) -> list[dict]:
         user = (c.get("user") or {}).get("username") or ""
         if not text or not user:
             continue
+        if user != author and len(text.split()) < 3:
+            continue  # "MARKOV", "🔥🔥", "link pls": replies to a comment-for-the-link prompt
         rows.append({
             "user": user,
             "text": text[:MAX_CHARS],
