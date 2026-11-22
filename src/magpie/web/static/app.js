@@ -148,6 +148,7 @@ function toggle(i, range) {
 }
 
 $("grid").addEventListener("click", (e) => {
+  if (swallowClick) return;
   const el = e.target.closest(".tile");
   if (!el) return;
   const i = +el.dataset.i;
@@ -160,6 +161,85 @@ $("grid").addEventListener("keydown", (e) => {
   if (e.key === "Enter") openViewer(+el.dataset.i);
   if (e.key === " ") { e.preventDefault(); toggle(+el.dataset.i, e.shiftKey); }
 });
+
+// -- drag to select ------------------------------------------------------------
+// Press on a tile and drag: every tile between where you started and where the
+// pointer is gets selected, in roll order, and the page scrolls when the
+// pointer nears the top or bottom. Starting on a selected tile unselects instead.
+
+const drag = { armed: false, on: false, start: -1, last: -1, x: 0, y: 0, x0: 0, y0: 0,
+               base: null, add: true, raf: 0 };
+let swallowClick = false;
+
+function tileAt(x, y) {
+  const hit = document.elementFromPoint(x, y);
+  const el = hit && hit.closest ? hit.closest(".tile") : null;
+  return el && $("grid").contains(el) ? +el.dataset.i : -1;
+}
+
+function dragTo(i) {
+  if (i < 0 || i === drag.last || i >= state.items.length) return;
+  drag.last = i;
+  const next = new Set(drag.base);
+  for (let k = Math.min(drag.start, i); k <= Math.max(drag.start, i); k++) {
+    const code = state.items[k].shortcode;
+    if (drag.add) next.add(code); else next.delete(code);
+  }
+  state.selected = next;
+  state.anchor = i;
+  paint();
+}
+
+function dragStep() {
+  if (!drag.on) return;
+  const edge = 90;
+  const dy = drag.y < edge ? -(edge - drag.y) / 3
+    : drag.y > innerHeight - edge ? (drag.y - (innerHeight - edge)) / 3 : 0;
+  if (dy) {
+    scrollBy(0, dy);
+    dragTo(tileAt(drag.x, drag.y));
+  }
+  drag.raf = requestAnimationFrame(dragStep);
+}
+
+function endDrag(cancel) {
+  if (!drag.armed) return;
+  const was = drag.on;
+  drag.armed = drag.on = false;
+  cancelAnimationFrame(drag.raf);
+  document.body.classList.remove("dragging");
+  if (!was) return;
+  if (cancel) { state.selected = drag.base; paint(); }
+  else toast(`${plural(state.selected.size, "post")} selected`);
+  swallowClick = true;                 // the click that ends a drag must not open the viewer
+  setTimeout(() => { swallowClick = false; }, 0);
+}
+
+$("grid").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.pointerType !== "mouse" || state.open >= 0) return;
+  const el = e.target.closest(".tile");
+  if (!el) return;
+  Object.assign(drag, { armed: true, on: false, start: +el.dataset.i, last: -1,
+                        x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+});
+addEventListener("pointermove", (e) => {
+  if (!drag.armed) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (!drag.on) {
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8) return;
+    drag.on = true;
+    drag.base = new Set(state.selected);
+    drag.add = !state.selected.has(state.items[drag.start].shortcode);
+    document.body.classList.add("dragging");
+    dragTo(drag.start);
+    drag.raf = requestAnimationFrame(dragStep);
+  }
+  dragTo(tileAt(e.clientX, e.clientY));
+});
+addEventListener("pointerup", () => endDrag(false));
+addEventListener("pointercancel", () => endDrag(true));
+addEventListener("blur", () => endDrag(false));
 
 $("last30").onclick = () => {
   state.selected = new Set(state.items.slice(0, LAST).map((it) => it.shortcode));
@@ -342,6 +422,7 @@ $("vSelect").onclick = () => toggle(state.open, false);
 $("vCopy").onclick = () => copyMerged([state.items[state.open].shortcode], "this transcript");
 document.addEventListener("keydown", (e) => {
   if (state.open < 0) {
+    if (e.key === "Escape" && drag.on) return endDrag(true);
     if (e.key === "Escape" && state.selected.size) $("clear").click();
     return;
   }

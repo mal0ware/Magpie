@@ -156,6 +156,7 @@ Each tile has a small dot for its transcript: done, waiting, or nothing to trans
 - Click a tile to play the video and read its caption and transcript beside it. If the video is not on this computer yet, opening it downloads and transcribes just that one, and keeps it. The first transcript also downloads the speech model, about 500 MB, once.
 - Flicking through with the arrow keys does not download every post you pass. A download starts once you have stayed on a post for a moment.
 - Click the corner of a tile, or Ctrl-click, to select it. Shift-click selects a range.
+- Press on a tile and drag to select everything between where you started and where the pointer is. Hold the pointer near the bottom of the window and the page scrolls, so you can sweep through a hundred posts in one go. Start the drag on a selected tile to unselect instead. Escape cancels the drag.
 - With a tile focused, Enter opens it and Space selects it.
 - In the viewer, the left and right arrows move between posts. Escape closes it.
 

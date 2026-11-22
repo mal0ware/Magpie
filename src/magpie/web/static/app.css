@@ -71,6 +71,7 @@ code { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; background
 .tile img, .tile .ph { transition: transform .12s; }
 .tile.sel::after { background: none; }
 .tile.sel { background: #1d2a44; }
+body.dragging, body.dragging .tile { cursor: cell; user-select: none; }
 
 .empty { text-align: center; color: var(--muted); padding: 18vh 20px; }
 .empty .big { font-size: 20px; color: var(--ink); margin: 0 0 8px; }
