@@ -4,7 +4,7 @@
 
 Magpies hoard shiny things and never look at them again. I do the same with Instagram's Saved tab. Magpie pulls those saved posts onto your own machine, shows them as a grid like a phone's photo app, and transcribes every video so you can hand the text to Claude.
 
-It is the Instagram sibling of [ytmerge](https://github.com/mal0ware/ytmerge) and uses the same banner format.
+It is the Instagram sibling of [Kiroku](https://github.com/mal0ware/Kiroku) and uses the same banner format.
 
 ## What you get
 
@@ -310,7 +310,7 @@ bridge.log, web.log
 
 To start over, close Magpie and delete that folder. Nothing on Instagram changes.
 
-The speech model is the one thing kept elsewhere. It sits in the Hugging Face cache (`~/.cache/huggingface/hub`), which other tools such as ytmerge share.
+The speech model is the one thing kept elsewhere. It sits in the Hugging Face cache (`~/.cache/huggingface/hub`), which other tools such as Kiroku share.
 
 ## What Magpie leaves running
 

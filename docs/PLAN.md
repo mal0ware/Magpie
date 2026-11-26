@@ -3,7 +3,7 @@
 Magpies hoard shiny things and never look at them again. So do Instagram's
 Saved posts. Magpie pulls your saved videos onto your own machine, shows them
 as a camera roll, and gives you a transcript of each one in the same banner
-format as ytmerge, ready to paste into Claude.
+format as Kiroku, ready to paste into Claude.
 
 ## What it has to do
 
@@ -23,7 +23,7 @@ other than Instagram, hosting. It is a local tool on `127.0.0.1`.
 ## Decisions
 
 - **Standalone Python project** (uv, Python 3.12, `src/` layout). Not part of
-  ytmerge. It borrows ytmerge's banner format and web UI feel, nothing else.
+  Kiroku. It borrows Kiroku's banner format and web UI feel, nothing else.
 - **Listing saved posts goes through the logged-in browser**, not cookies.
   A small MV3 extension runs Instagram's own `/api/v1/feed/saved/posts/` call
   from inside an instagram.com tab, the same way `~/.agent-reach/tools/ig-bridge`
@@ -91,7 +91,7 @@ sync and backfill rules.
   browser, paginated with `next_max_id`. Model it on ig-bridge
   (`~/.agent-reach/tools/ig-bridge`, read `DESIGN.md` there), but ship it inside
   this repo so Magpie stands alone. Use a port that does not clash with
-  ig-bridge (19833) or ytmerge-web (8765).
+  ig-bridge (19833) or kiroku-web (8765).
 - Map each feed entry to an `Item`: shortcode, url, kind, author, caption,
   taken_at, duration, `video_url`, `thumb_url`.
 - `magpie sync [--limit N] [--all]`: default lists until it meets a known
@@ -154,7 +154,7 @@ clipboard.
   `GET /media/<shortcode>/video.mp4`, `GET /media/<shortcode>/thumb.jpg`,
   `POST /api/merged` with a list of shortcodes or `{"last": 30}`.
 - Plain HTML, CSS and JS, no build step. Dark, quiet, thumbnail-first. It
-  should feel like the Photos app, with ytmerge's "copy all merged" habit.
+  should feel like the Photos app, with Kiroku's "copy all merged" habit.
 - Tests use a temporary `MAGPIE_HOME` seeded with fake items.
 
 Done when: with a seeded library, the page shows the grid, plays a video,
