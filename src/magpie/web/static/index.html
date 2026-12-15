@@ -3,28 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Magpie</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23111113'/><circle cx='16' cy='16' r='7' fill='none' stroke='%234c8dff' stroke-width='3'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b1118'/><rect x='7' y='7' width='8' height='8' rx='2' fill='%2338d6c4'/><rect x='17' y='7' width='8' height='8' rx='2' fill='%2338d6c4' opacity='.6'/><rect x='7' y='17' width='8' height='8' rx='2' fill='%2338d6c4' opacity='.6'/><rect x='17' y='17' width='8' height='8' rx='2' fill='%23e8b04b'/></svg>">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header class="top">
-  <h1>Magpie</h1>
-  <span class="count" id="count"></span>
+  <div class="brand"><span class="mark"><svg class="i" viewBox="0 0 24 24" style="stroke:var(--accent)"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5" style="stroke:var(--gold)"/></svg></span><span>mag<b>pie</b></span></div>
+  <span class="tag">saved posts, transcribed</span>
+  <span class="pill" id="count"></span>
   <span class="spacer"></span>
-  <button id="sync" data-action="sync">Sync</button>
-  <button id="pull" data-action="pull">Pull</button>
-  <span class="sep"></span>
-  <button id="last30" title="Select the 30 most recently saved">Last 30</button>
-  <button id="freeOld" title="Delete the video files of older posts; transcripts stay">Free old videos…</button>
-  <button id="free" hidden title="Delete the video files; thumbnails, captions and transcripts stay">Free video</button>
-  <button id="remove" hidden title="Take out of the roll and delete from this computer; stays saved on Instagram">Remove</button>
-  <button id="unsave" hidden class="danger" title="Unsave on Instagram and remove from the roll">Unsave</button>
-  <button id="clear" hidden>Clear</button>
-  <button id="copy" class="primary" disabled>Copy merged transcripts</button>
+  <span class="group">
+    <button class="btn sm" id="sync" data-action="sync">Sync</button>
+    <button class="btn sm" id="pull" data-action="pull">Pull</button>
+  </span>
 </header>
 <div class="job" id="job" hidden><i class="spin"></i><span id="jobText"></span></div>
+
+<div class="tools">
+  <div class="chips" id="filters">
+    <button class="chip on" data-filter="all">All</button>
+    <button class="chip" data-filter="done">Transcribed</button>
+    <button class="chip" data-filter="pending">Not yet</button>
+    <button class="chip" data-filter="failed">Failed</button>
+    <button class="chip" data-filter="none">No speech</button>
+  </div>
+  <input class="search" id="search" type="search" placeholder="Search author or caption" aria-label="Search by author or caption" spellcheck="false">
+  <span class="spacer"></span>
+  <button class="btn sm ghost" id="last30" title="Select the 30 most recently saved">Last 30</button>
+  <button class="btn sm ghost" id="freeOld" title="Delete the video files of older posts; transcripts stay">Free old videos</button>
+</div>
 
 <main>
   <div class="grid" id="grid"></div>
@@ -33,13 +42,27 @@
     <p>Press <b>Sync</b> to list your Instagram saved posts with their thumbnails. Click any post to download and transcribe it.</p>
     <p class="dim">First time here? Run <code>uv run magpie setup</code> in the Magpie folder: it loads the browser extension with you and does both.</p>
   </div>
+  <div class="empty" id="nomatch" hidden><p class="big">Nothing matches</p><p>Try another filter or search.</p></div>
   <div id="more"></div>
 </main>
 
+<!-- Appears when posts are selected. Unsave changes Instagram, so it sits apart, in red. -->
+<div class="selbar" id="selbar" hidden>
+  <span class="selcount" id="selcount"></span>
+  <button class="btn sm primary" id="copy" disabled>Copy merged transcripts</button>
+  <span class="group">
+    <button class="btn sm ghost" id="free" hidden title="Delete the video files; thumbnails, captions and transcripts stay">Free video</button>
+    <button class="btn sm ghost" id="remove" hidden title="Take out of the roll and delete from this computer; stays saved on Instagram">Remove</button>
+  </span>
+  <button class="btn sm ghost" id="clear" hidden>Clear</button>
+  <span class="divider"></span>
+  <button class="btn sm danger" id="unsave" hidden title="Unsave on Instagram and remove from the roll">Unsave on Instagram</button>
+</div>
+
 <div class="viewer" id="viewer" hidden>
-  <button class="x" id="vClose" aria-label="Close">&times;</button>
-  <button class="nav prev" id="vPrev" aria-label="Previous">&#8249;</button>
-  <button class="nav next" id="vNext" aria-label="Next">&#8250;</button>
+  <button class="vbtn x" id="vClose" aria-label="Close" title="Close (Esc)"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <button class="vbtn nav prev" id="vPrev" aria-label="Previous" title="Previous (Left)"><svg class="i" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+  <button class="vbtn nav next" id="vNext" aria-label="Next" title="Next (Right)"><svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
   <div class="stage" id="vStage"></div>
   <aside>
     <div class="who">
@@ -47,8 +70,8 @@
       <span class="dim" id="vMeta"></span>
     </div>
     <div class="row">
-      <button id="vSelect"></button>
-      <button id="vCopy">Copy transcript</button>
+      <button class="btn sm" id="vSelect"></button>
+      <button class="btn sm" id="vCopy">Copy transcript</button>
     </div>
     <h2>Caption</h2>
     <div class="caption" id="vCaption"></div>

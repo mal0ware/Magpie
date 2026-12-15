@@ -12,7 +12,15 @@ const state = {
   open: -1,            // index shown in the viewer
   actions: { sync: false, pull: false },
   jobSeen: null,
+  filter: "all",       // transcript status to show, or "all"
+  q: "",               // search over author and caption
 };
+
+const SVG = {
+  video: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>',
+  image: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
+};
+const icon = (name) => Object.assign(document.createElement("span"), { innerHTML: SVG[name] }).firstChild;
 
 // -- helpers -------------------------------------------------------------------
 
@@ -66,7 +74,7 @@ const BADGE = {
 function tile(item, i) {
   const [label, title] = BADGE[item.transcript_status] || BADGE.pending;
   const placeholder = () => h("div", { className: "ph" },
-    h("b", {}, item.kind === "image" || item.kind === "carousel" ? "▣" : "▶"),
+    icon(item.kind === "image" || item.kind === "carousel" ? "image" : "video"),
     h("span", {}, item.author ? "@" + item.author : item.shortcode));
   let picture = placeholder();
   if (item.has_thumb) {
@@ -78,11 +86,48 @@ function tile(item, i) {
     picture,
     h("button", { className: "pick", title: "Select" }),
     h("span", { className: `badge ${item.transcript_status}`, title }, h("i"), label || null),
-    h("span", { className: "dur" }, clock(item.duration)));
+    h("span", { className: "dur" }, clock(item.duration)),
+    item.author ? h("span", { className: "by" }, "@" + item.author) : null);
   el.dataset.i = i;
+  el.hidden = !matches(item);
   el.setAttribute("aria-label", `${item.author ? "@" + item.author : item.shortcode}. ${title}`);
   el.classList.toggle("sel", state.selected.has(item.shortcode));
   return el;
+}
+
+// -- filters and search ----------------------------------------------------------
+// They work on the loaded roll; while one is on, the rest of the roll loads too.
+
+const filtering = () => state.filter !== "all" || state.q !== "";
+function matches(it) {
+  if (state.filter !== "all" && (it.transcript_status || "pending") !== state.filter) return false;
+  if (!state.q) return true;
+  return `${it.author || ""} ${it.caption || ""}`.toLowerCase().includes(state.q);
+}
+function applyFilter() {
+  for (const el of $("grid").children) el.hidden = !matches(state.items[el.dataset.i]);
+  for (const c of $("filters").children) c.classList.toggle("on", c.dataset.filter === state.filter);
+  paint();
+  if (filtering() && state.items.length < state.total) loadMore();
+}
+$("filters").addEventListener("click", (e) => {
+  const c = e.target.closest(".chip");
+  if (!c) return;
+  state.filter = c.dataset.filter === state.filter ? "all" : c.dataset.filter;
+  applyFilter();
+});
+let searchTimer;
+$("search").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); applyFilter(); }, 120);
+});
+$("search").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.target.value = ""; state.q = ""; applyFilter(); e.target.blur(); e.stopPropagation(); }
+});
+const visible = (i) => i >= 0 && i < state.items.length && matches(state.items[i]);
+function step(i, dir) {
+  for (let k = i + dir; k >= 0 && k < state.items.length; k += dir) if (visible(k)) return k;
+  return -1;
 }
 
 async function loadMore() {
@@ -103,8 +148,9 @@ async function loadMore() {
     state.loading = false;
   }
   paint();
-  // Keep going until the sentinel is pushed off screen.
-  if (state.items.length < state.total && $("more").getBoundingClientRect().top < innerHeight + 600) loadMore();
+  // Keep going until the sentinel is pushed off screen (or to the end while filtering).
+  if (state.items.length < state.total &&
+      (filtering() || $("more").getBoundingClientRect().top < innerHeight + 600)) loadMore();
 }
 
 async function reload() {
@@ -117,7 +163,12 @@ async function reload() {
 
 function paint() {
   const n = state.selected.size;
-  $("count").textContent = state.total > 0 ? plural(state.total, "saved video") : "";
+  const shown = state.items.filter(matches).length;
+  $("count").textContent = state.total <= 0 ? ""
+    : filtering() ? `${shown} of ${plural(state.total, "saved post")}` : plural(state.total, "saved post");
+  $("nomatch").hidden = !(filtering() && state.items.length && !shown && state.items.length >= state.total);
+  $("selbar").hidden = n === 0;
+  $("selcount").textContent = `${n} selected`;
   $("empty").hidden = state.total !== 0;
   $("last30").disabled = state.total <= 0;
   $("last30").textContent = `Last ${LAST}`;
@@ -137,7 +188,7 @@ function toggle(i, range) {
   const code = state.items[i].shortcode;
   if (range && state.anchor != null) {
     const [a, b] = [Math.min(state.anchor, i), Math.max(state.anchor, i)];
-    for (let k = a; k <= b; k++) state.selected.add(state.items[k].shortcode);
+    for (let k = a; k <= b; k++) if (visible(k)) state.selected.add(state.items[k].shortcode);
   } else if (state.selected.has(code)) {
     state.selected.delete(code);
   } else {
@@ -269,7 +320,7 @@ new IntersectionObserver((es) => es.some((x) => x.isIntersecting) && loadMore(),
 
 function paintViewerSelect() {
   const on = state.selected.has(state.items[state.open].shortcode);
-  $("vSelect").textContent = on ? "Selected ✓" : "Select";
+  $("vSelect").textContent = on ? "Selected" : "Select";
   $("vSelect").classList.toggle("primary", on);
 }
 
@@ -305,7 +356,7 @@ function paintStage(i, note) {
     box.append(" ", b);
   }
   $("vStage").replaceChildren(
-    it.has_thumb ? h("img", { src: `${src}/thumb.jpg`, alt: "" }) : h("div", { className: "blank" }, "▶"),
+    it.has_thumb ? h("img", { src: `${src}/thumb.jpg`, alt: "" }) : h("div", { className: "blank" }, icon("video")),
     box);
 }
 
@@ -402,8 +453,8 @@ async function openViewer(i) {
   $("vStatus").textContent = "";
   $("vTranscript").textContent = "";
   for (const id of ["vSeen", "vSeenH", "vComments", "vCommentsH"]) $(id).hidden = true;
-  $("vPrev").hidden = i === 0;
-  $("vNext").hidden = i >= state.total - 1;
+  $("vPrev").hidden = step(i, -1) < 0;
+  $("vNext").hidden = step(i, 1) < 0 && i >= state.total - 1;
   $("viewer").hidden = false;
   document.body.style.overflow = "hidden";
   paintViewerSelect();
@@ -423,20 +474,21 @@ function closeViewer() {
 }
 
 $("vClose").onclick = closeViewer;
-$("vPrev").onclick = () => openViewer(state.open - 1);
-$("vNext").onclick = () => openViewer(state.open + 1);
+$("vPrev").onclick = () => openViewer(step(state.open, -1));
+$("vNext").onclick = () => openViewer(step(state.open, 1));
 $("vSelect").onclick = () => toggle(state.open, false);
 $("vCopy").onclick = () => copyMerged([state.items[state.open].shortcode], "this transcript");
 document.addEventListener("keydown", (e) => {
   if (state.open < 0) {
+    if (e.key === "/" && !e.target.closest?.("input, textarea")) { e.preventDefault(); $("search").focus(); return; }
     if (e.key === "Escape" && drag.on) return endDrag(true);
     if (e.key === "Escape" && state.selected.size) $("clear").click();
     return;
   }
   if (e.key === "Escape") closeViewer();
   else if (e.target.tagName === "VIDEO") return; // leave arrow keys to the player
-  else if (e.key === "ArrowLeft") openViewer(state.open - 1);
-  else if (e.key === "ArrowRight") openViewer(state.open + 1);
+  else if (e.key === "ArrowLeft") openViewer(step(state.open, -1));
+  else if (e.key === "ArrowRight") openViewer(step(state.open, 1));
 });
 
 // -- Sync / Pull ---------------------------------------------------------------
