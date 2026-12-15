@@ -158,6 +158,9 @@ body.dragging, body.dragging .tile { cursor: cell; user-select: none; }
   .viewer .nav { top: 26vh; }
   .tag { display: none; }
   .search { width: 100%; }
+  main { padding-bottom: 170px; }   /* room for a wrapped selection bar */
+  .toast { bottom: 160px; }
+  .selbar .divider { display: none; }
 }
 
 .toast { position: fixed; left: 50%; bottom: 84px; z-index: 30; transform: translateX(-50%) translateY(20px); opacity: 0;

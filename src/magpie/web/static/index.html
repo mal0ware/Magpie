@@ -23,16 +23,16 @@
 
 <div class="tools">
   <div class="chips" id="filters">
-    <button class="chip on" data-filter="all">All</button>
-    <button class="chip" data-filter="done">Transcribed</button>
-    <button class="chip" data-filter="pending">Not yet</button>
-    <button class="chip" data-filter="failed">Failed</button>
-    <button class="chip" data-filter="none">No speech</button>
+    <button class="chip on" data-filter="all" aria-pressed="true">All</button>
+    <button class="chip" data-filter="done" aria-pressed="false">Transcribed</button>
+    <button class="chip" data-filter="pending" aria-pressed="false">Not yet</button>
+    <button class="chip" data-filter="failed" aria-pressed="false">Failed</button>
+    <button class="chip" data-filter="none" aria-pressed="false">No speech</button>
   </div>
   <input class="search" id="search" type="search" placeholder="Search author or caption" aria-label="Search by author or caption" spellcheck="false">
   <span class="spacer"></span>
   <button class="btn sm ghost" id="last30" title="Select the 30 most recently saved">Last 30</button>
-  <button class="btn sm ghost" id="freeOld" title="Delete the video files of older posts; transcripts stay">Free old videos</button>
+  <button class="btn sm ghost" id="freeOld" title="Delete the video files of older posts; transcripts stay">Free old videos…</button>
 </div>
 
 <main>

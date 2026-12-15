@@ -106,7 +106,10 @@ function matches(it) {
 }
 function applyFilter() {
   for (const el of $("grid").children) el.hidden = !matches(state.items[el.dataset.i]);
-  for (const c of $("filters").children) c.classList.toggle("on", c.dataset.filter === state.filter);
+  for (const c of $("filters").children) {
+    c.classList.toggle("on", c.dataset.filter === state.filter);
+    c.setAttribute("aria-pressed", String(c.dataset.filter === state.filter));
+  }
   paint();
   if (filtering() && state.items.length < state.total) loadMore();
 }
@@ -233,6 +236,7 @@ function dragTo(i) {
   drag.last = i;
   const next = new Set(drag.base);
   for (let k = Math.min(drag.start, i); k <= Math.max(drag.start, i); k++) {
+    if (!visible(k)) continue; // never pick posts hidden by a filter or search
     const code = state.items[k].shortcode;
     if (drag.add) next.add(code); else next.delete(code);
   }
@@ -293,10 +297,11 @@ addEventListener("pointercancel", () => endDrag(true));
 addEventListener("blur", () => endDrag(false));
 
 $("last30").onclick = () => {
-  state.selected = new Set(state.items.slice(0, LAST).map((it) => it.shortcode));
+  // The newest posts that are showing: with a filter on, hidden posts are never picked.
+  state.selected = new Set(state.items.filter(matches).slice(0, LAST).map((it) => it.shortcode));
   state.anchor = null;
   paint();
-  toast(`Selected the ${plural(state.selected.size, "newest video")}`);
+  toast(`Selected the ${plural(state.selected.size, filtering() ? "newest matching post" : "newest post")}`);
 };
 $("clear").onclick = () => { state.selected.clear(); state.anchor = null; paint(); };
 
@@ -390,6 +395,7 @@ async function refreshOne(shortcode) {
   delete full.transcript;
   Object.assign(state.items[i], full);
   $("grid").children[i]?.replaceWith(tile(state.items[i], i));
+  paint(); // its status may have moved it in or out of the filter
   if (state.open === i) {
     if (!had || !state.items[i].has_video) paintStage(i); // never restart a video that is playing
     await loadTranscript(i);
@@ -445,7 +451,10 @@ async function openViewer(i) {
   $("vAuthor").title = "Open on Instagram";
   const posted = it.taken_at ? new Date(it.taken_at * 1000).toLocaleDateString(undefined,
     { day: "numeric", month: "short", year: "numeric" }) : null;
-  $("vMeta").textContent = [posted && `Posted ${posted}`, clock(it.duration), `${i + 1} of ${state.total}`]
+  const place = filtering()
+    ? `${state.items.filter(matches).indexOf(it) + 1} of ${state.items.filter(matches).length} matching`
+    : `${i + 1} of ${state.total}`;
+  $("vMeta").textContent = [posted && `Posted ${posted}`, clock(it.duration), place]
     .filter(Boolean).join(" · ");
   $("vCaption").textContent = it.caption || "";
   $("vCaption").classList.toggle("dim", !it.caption);
@@ -454,7 +463,7 @@ async function openViewer(i) {
   $("vTranscript").textContent = "";
   for (const id of ["vSeen", "vSeenH", "vComments", "vCommentsH"]) $(id).hidden = true;
   $("vPrev").hidden = step(i, -1) < 0;
-  $("vNext").hidden = step(i, 1) < 0 && i >= state.total - 1;
+  $("vNext").hidden = step(i, 1) < 0 && state.items.length >= state.total;
   $("viewer").hidden = false;
   document.body.style.overflow = "hidden";
   paintViewerSelect();
@@ -480,7 +489,10 @@ $("vSelect").onclick = () => toggle(state.open, false);
 $("vCopy").onclick = () => copyMerged([state.items[state.open].shortcode], "this transcript");
 document.addEventListener("keydown", (e) => {
   if (state.open < 0) {
-    if (e.key === "/" && !e.target.closest?.("input, textarea")) { e.preventDefault(); $("search").focus(); return; }
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey &&
+        !e.target.closest?.("input, textarea, select, [contenteditable]")) {
+      e.preventDefault(); $("search").focus(); return;
+    }
     if (e.key === "Escape" && drag.on) return endDrag(true);
     if (e.key === "Escape" && state.selected.size) $("clear").click();
     return;
