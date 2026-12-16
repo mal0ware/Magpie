@@ -146,6 +146,41 @@ async def merged(request: Request):
     })
 
 
+async def search(request: Request):
+    """GET /api/search?q=&author=&since=YYYY-MM-DD&until=YYYY-MM-DD&limit=
+    Ranked matches with snippets; matched words are wrapped in <mark>."""
+    from html import escape
+
+    from ..search import CLOSE, OPEN, Index, SearchError, parse_day
+
+    q = request.query_params
+    try:
+        limit = max(1, min(int(q.get("limit", 30)), 200))
+        since = parse_day(q["since"]) if q.get("since") else None
+        until = parse_day(q["until"], end=True) if q.get("until") else None
+    except ValueError:
+        return _error(400, "limit must be an integer")
+    except SearchError as e:
+        return _error(400, str(e))
+    with _store() as s:
+        index = Index(s)
+        index.refresh()
+        try:
+            hits = index.search(q.get("q", ""), author=q.get("author") or None,
+                                since=since, until=until, limit=limit)
+        except SearchError as e:
+            return _error(400, str(e))
+        found = {h.shortcode: s.get(h.shortcode) for h in hits}
+
+    def mark(text: str) -> str:
+        return escape(text).replace(OPEN, "<mark>").replace(CLOSE, "</mark>")
+
+    return JSONResponse({"query": q.get("q", ""), "fts5": index.fts5, "results": [
+        {**_public(found[h.shortcode]), "fields": h.fields, "score": h.score,
+         "snippets": {f: mark(t) for f, t in h.snippets.items()}}
+        for h in hits if found.get(h.shortcode)]})
+
+
 async def actions(request: Request):
     return JSONResponse({"available": seams.available(),
                          "job": request.app.state.jobs.snapshot()})
@@ -169,6 +204,7 @@ def create_app() -> Starlette:
             Route("/api/items", items),
             Route("/api/items/{shortcode}", item),
             Route("/api/merged", merged, methods=["POST"]),
+            Route("/api/search", search),
             Route("/api/actions", actions),
             Route("/api/actions/{name}", run_action, methods=["POST"]),
             Route("/media/{shortcode}/{name:str}", media),
