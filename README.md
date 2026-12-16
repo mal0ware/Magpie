@@ -26,6 +26,7 @@ Everything stays on your machine. Transcription runs locally with [faster-whispe
 - [Using the camera roll](#using-the-camera-roll)
 - [Tidying up](#tidying-up)
 - [Command line](#command-line)
+- [Search](#search)
 - [The output](#the-output)
 - [No extension? Two other ways in](#no-extension-two-other-ways-in)
 - [Where things live](#where-things-live)
@@ -202,6 +203,7 @@ uv run magpie copy --last 30    # merged transcripts to the clipboard
 | `fetch`, `transcribe` | The two halves of `pull`, on their own. With no `--last` they cover everything. |
 | `look` | Reads on-screen text and what is shown, with a local vision model. `--last N`, `--redo`, `--model NAME`. |
 | `comments` | Saves the creator's and the most liked comments. `--last N`, `--redo`. |
+| `search QUERY` | Searches captions, transcripts and on-screen text. See [Search](#search). |
 | `copy` | Puts the merged text of the last 30 on the clipboard. `--last N` changes the count, `--stdout` prints it too. |
 | `free SHORTCODE...` | Deletes those posts' video files. `free --keep N` frees every video older than your newest N saves. |
 | `remove SHORTCODE...` | Takes posts out of the roll and deletes their files. |
@@ -221,6 +223,48 @@ uv run magpie transcribe --model medium --retry
 ```
 
 You can also set `MAGPIE_WHISPER_MODEL` once instead of passing `--model`. `--device cpu` (or `MAGPIE_WHISPER_DEVICE=cpu`) forces the CPU.
+
+## Search
+
+`magpie search` finds posts by what is in them: the caption, the transcript, the text read off the screen, and the creator's handle.
+
+```bash
+uv run magpie search markov chain
+uv run magpie search '"dutch oven"' --author breadbyelise
+uv run magpie search 'transcri*' --since 2026-11-01
+```
+
+Each result shows the creator, the dates, the link, and a short snippet from every field that matched, with the matching words in [brackets]. The best matches come first. A word in the handle or caption counts for more than the same word in a long transcript.
+
+| Query | Finds |
+| --- | --- |
+| `markov chain` | posts with both words, anywhere in the post |
+| `"markov chain"` | the two words side by side |
+| `trans*` | words starting with `trans` |
+| `numpy OR pandas` | either word |
+| `python NOT snake` | the first without the second |
+
+Case and accents do not matter, and `chain` finds `chains`. Emoji work too, so `🔥` finds every caption with a fire in it. Japanese and Chinese are written without spaces, so there a search only finds a whole run of characters.
+
+`--author` keeps one account's posts. `--since` and `--until` filter on the save date, and `--posted-since` and `--posted-until` on the day the post went up. Instagram does not say when you saved something, so the save date is the day Magpie first listed the post, and everything from your first sync shares one date. `--json` prints the results for another program, and `--limit N` changes how many you get (20 by default).
+
+The index is kept in `magpie.db` with everything else. Each search first picks up new and changed posts; with 10,000 posts and nothing new that check takes about half a second. `--rebuild` throws the index away and builds it again, and `--no-refresh` skips the check. The page has the same search at `GET /api/search?q=...`.
+
+On a made-up library of 10,000 posts (85% with a transcript, 60% with on-screen text) on a Windows 11 desktop, a search returning the top 20 with snippets took:
+
+| Query | Matching posts | Median | 95th percentile |
+| --- | --- | --- | --- |
+| one rare word | 275 | 4 ms | 6 ms |
+| one common word | 2,832 | 16 ms | 21 ms |
+| two words | 927 | 9 ms | 12 ms |
+| a phrase | 1,685 | 12 ms | 17 ms |
+| a word, one author | 3 | 9 ms | 12 ms |
+| a word, a date range | 469 | 11 ms | 18 ms |
+| a short prefix, `bre*` | 10,000 | 61 ms | 76 ms |
+
+Building the index from nothing took 7 seconds when the files had been read before. Right after they were written it took 81 seconds, almost all of it spent opening files, probably because the virus scanner checks each new file the first time it is opened. The index adds about 44 MB. `python tests/bench_search.py` runs the same measurement.
+
+Search needs SQLite's FTS5, which the Python that uv installs has. Without it, Magpie says so and falls back to plain substring matching, which is slower, has no prefix search and orders results more roughly.
 
 ## The output
 
@@ -375,7 +419,7 @@ The extension has its own console: on the extensions page, click **Service worke
 uv run pytest
 ```
 
-The tests never touch Instagram or the GPU. The design and the layout of the code are in [docs/PLAN.md](docs/PLAN.md).
+The tests never touch Instagram or the GPU. `python tests/bench_search.py` times search on 10,000 made-up posts. The design and the layout of the code are in [docs/PLAN.md](docs/PLAN.md).
 
 ## License
 
