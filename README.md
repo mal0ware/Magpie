@@ -248,7 +248,7 @@ Case and accents do not matter, and `chain` finds `chains`. Emoji work too, so `
 
 `--author` keeps one account's posts. `--since` and `--until` filter on the save date, and `--posted-since` and `--posted-until` on the day the post went up. Instagram does not say when you saved something, so the save date is the day Magpie first listed the post, and everything from your first sync shares one date. `--json` prints the results for another program, and `--limit N` changes how many you get (20 by default).
 
-The index is kept in `magpie.db` with everything else. Each search first picks up new and changed posts; with 10,000 posts and nothing new that check takes about half a second. `--rebuild` throws the index away and builds it again, and `--no-refresh` skips the check. The page has the same search at `GET /api/search?q=...`.
+The index is kept in `magpie.db` with everything else. Each search first picks up new and changed posts; with 10,000 posts and nothing new that check takes about half a second. The check goes by each file's size and modification time, so an edit that leaves both exactly as they were is only picked up by `--rebuild`, which throws the index away and builds it again. `--no-refresh` skips the check. The page has the same search at `GET /api/search?q=...`.
 
 On a made-up library of 10,000 posts (85% with a transcript, 60% with on-screen text) on a Windows 11 desktop, a search returning the top 20 with snippets took:
 

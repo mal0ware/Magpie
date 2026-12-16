@@ -7,7 +7,8 @@ from starlette.testclient import TestClient
 
 from magpie import cli, store
 from magpie.models import Item
-from magpie.search import CLOSE, OPEN, Index, fts5_available, normalize, to_match
+from magpie.search import (CLOSE, OPEN, Index, SearchError, fts5_available, normalize,
+                           plain_terms, to_match)
 from magpie.web.app import create_app
 
 needs_fts5 = pytest.mark.skipif(not fts5_available(), reason="this SQLite has no FTS5")
@@ -222,7 +223,7 @@ def test_empty_results_and_odd_queries(index):
     assert index.search("") == []
     assert index.search("   ") == []
     assert index.search('!!! "" ???') == []
-    assert index.search("OR NOT") == []
+    assert index.search("OR NOT") == []  # operators alone: nothing to look for
     # punctuation never turns into FTS5 syntax
     assert index.search('c++ (AND "unbalanced') == []
     assert codes(index.search("eggs OR pecorino")) == ["bbb"]
@@ -232,7 +233,8 @@ def test_empty_results_and_odd_queries(index):
 def test_to_match():
     assert to_match('markov "transition matrix" trans*') == \
         '"markov" "transition matrix" "trans"*'
-    assert to_match("OR a OR OR b NOT") == '"a" OR "b"'
+    assert to_match("a OR b NOT c") == '"a" OR "b" NOT "c"'
+    assert to_match("hello AND NOT x") == '"hello" NOT "x"'
     assert to_match('say "hi"') == '"say" "hi"'
     assert to_match("fire🔥") == '"fire 🔥"'
     assert normalize("a🔥🔥b") == "a 🔥 🔥 b"
@@ -298,3 +300,83 @@ def test_web_endpoint(index):
     assert client.get("/api/search", params={"q": "zeppelin"}).json()["results"] == []
     assert client.get("/api/search", params={"q": "chain", "author": "pasta_lab"}).json()["results"] == []
     assert client.get("/api/search", params={"q": "x", "since": "soon"}).status_code == 400
+
+
+@pytest.mark.parametrize("query", [
+    "NOT hello", "AND hello", "OR hello", "hello AND", "hello NOT",
+    "hello OR NOT x", "hello OR OR x", "hello NOT NOT x", "hello NOT AND x",
+    "hello AND OR x", "hello NOT !!!",
+])
+def test_operators_that_cannot_be_searched_are_refused(query):
+    with pytest.raises(SearchError):
+        to_match(query)
+
+
+@needs_fts5
+def test_and_not_keeps_its_meaning(index):
+    assert codes(index.search("chain AND NOT rule")) == ["aaa"]
+    assert codes(index.search("chain NOT rule")) == ["aaa"]
+    with pytest.raises(SearchError, match="start with NOT"):
+        index.search("NOT rule")
+
+
+def test_fallback_operators(home):
+    assert plain_terms("chain AND NOT rule") == (["chain"], ["rule"])
+    with pytest.raises(SearchError, match="OR needs"):
+        plain_terms("a OR b")
+    s = store.Store()
+    _seed(s, FIXTURES)
+    idx = Index(s, fts5=False)
+    idx.refresh()
+    assert codes(idx.search("chain NOT rule")) == ["aaa"]
+    s.db.close()
+
+
+@needs_fts5
+def test_cli_refuses_a_leading_not(index, capsys):
+    index.store.db.close()
+    assert cli.main(["search", "NOT", "chain"]) == 2
+    assert "start with NOT" in capsys.readouterr().err
+    client = TestClient(create_app())
+    assert client.get("/api/search", params={"q": "NOT chain"}).status_code == 400
+
+
+@needs_fts5
+def test_two_refreshes_racing(home):
+    """The CLI and the page refreshing at once must not both insert a post."""
+    import threading
+
+    s = store.Store()
+    _seed(s, [_post(f"p{n:03d}", caption=f"post number {n}") for n in range(300)])
+    s.db.close()
+    go, errors, counts = threading.Barrier(2), [], []
+
+    def run():
+        try:
+            st = store.Store()
+            idx = Index(st)
+            go.wait()
+            counts.append(idx.refresh())
+            st.db.close()
+        except Exception as e:  # noqa: BLE001 - reported below
+            errors.append(e)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert sorted(c["added"] for c in counts) == [0, 300]
+    s = store.Store()
+    assert s.db.execute("SELECT COUNT(*) FROM search_docs").fetchone()[0] == 300
+    s.db.execute("INSERT INTO search_fts(search_fts) VALUES ('integrity-check')")
+    s.db.close()
+
+
+@needs_fts5
+def test_opening_a_current_index_writes_nothing(index):
+    db = index.db
+    before = db.total_changes
+    Index(index.store)
+    assert db.total_changes == before and not db.in_transaction

@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
@@ -162,20 +163,25 @@ async def search(request: Request):
         return _error(400, "limit must be an integer")
     except SearchError as e:
         return _error(400, str(e))
-    with _store() as s:
-        index = Index(s)
-        index.refresh()
-        try:
+    def work():
+        # Reads files and may wait on the database's write lock, so it runs
+        # in a worker thread rather than on the event loop.
+        with _store() as s:
+            index = Index(s)
+            index.refresh()
             hits = index.search(q.get("q", ""), author=q.get("author") or None,
                                 since=since, until=until, limit=limit)
-        except SearchError as e:
-            return _error(400, str(e))
-        found = {h.shortcode: s.get(h.shortcode) for h in hits}
+            return index.fts5, hits, {h.shortcode: s.get(h.shortcode) for h in hits}
+
+    try:
+        fts5, hits, found = await run_in_threadpool(work)
+    except SearchError as e:
+        return _error(400, str(e))
 
     def mark(text: str) -> str:
         return escape(text).replace(OPEN, "<mark>").replace(CLOSE, "</mark>")
 
-    return JSONResponse({"query": q.get("q", ""), "fts5": index.fts5, "results": [
+    return JSONResponse({"query": q.get("q", ""), "fts5": fts5, "results": [
         {**_public(found[h.shortcode]), "fields": h.fields, "score": h.score,
          "snippets": {f: mark(t) for f, t in h.snippets.items()}}
         for h in hits if found.get(h.shortcode)]})

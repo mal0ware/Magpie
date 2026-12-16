@@ -113,32 +113,71 @@ def _transcript(raw: str) -> str:
 
 # -- the index -------------------------------------------------------------
 
-def fts5_available(db: sqlite3.Connection | None = None) -> bool:
-    db = db or sqlite3.connect(":memory:")
+@lru_cache(maxsize=1)
+def fts5_available() -> bool:
+    """Whether this Python's SQLite library has FTS5. Probed once, on a
+    throwaway in-memory database, so the library's own file is not touched."""
+    db = sqlite3.connect(":memory:")
     try:
-        db.execute("CREATE VIRTUAL TABLE temp._magpie_fts5_probe USING fts5(x)")
-        db.execute("DROP TABLE temp._magpie_fts5_probe")
+        db.execute("CREATE VIRTUAL TABLE _probe USING fts5(x)")
         return True
     except sqlite3.OperationalError:
         return False
+    finally:
+        db.close()
 
 
 class Index:
     def __init__(self, store: Store, fts5: bool | None = None):
         self.store = store
         self.db = store.db
-        self.fts5 = fts5_available(self.db) if fts5 is None else fts5
+        self.fts5 = fts5_available() if fts5 is None else fts5
         self._ensure()
 
     # schema ---------------------------------------------------------------
 
+    def _current(self) -> bool:
+        """True when the tables exist and match this schema and mode, so
+        opening the index needs no write at all."""
+        names = {r[0] for r in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN"
+            " ('search_meta', 'search_docs', 'search_fts')")}
+        want = {"search_meta", "search_docs"} | ({"search_fts"} if self.fts5 else set())
+        if not want <= names:
+            return False
+        meta = dict(self.db.execute("SELECT key, value FROM search_meta"))
+        return meta.get("schema") == SCHEMA and meta.get("mode") == self._mode()
+
+    def _mode(self) -> str:
+        return "fts5" if self.fts5 else "plain"
+
+    def _begin(self) -> None:
+        """Take the write lock now, before reading anything we will act on,
+        so two refreshes (the CLI and the page) cannot both insert a post."""
+        if self.db.in_transaction:
+            self.db.commit()
+        self.db.execute("BEGIN IMMEDIATE")
+
     def _ensure(self) -> None:
+        if self._current():
+            return
+        self._begin()
+        try:
+            if not self._current():  # someone else may have done it while we waited
+                self._create()
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def _create(self) -> None:
+        """Make the tables, dropping old ones first if they are from another
+        schema or mode. Runs inside the caller's transaction."""
         db = self.db
         db.execute("CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value)")
-        row = db.execute("SELECT value FROM search_meta WHERE key = 'schema'").fetchone()
-        mode = "fts5" if self.fts5 else "plain"
-        have = db.execute("SELECT value FROM search_meta WHERE key = 'mode'").fetchone()
-        if row is None or row[0] != SCHEMA or (have and have[0] != mode):
+        meta = dict(db.execute("SELECT key, value FROM search_meta"))
+        mode = self._mode()
+        if meta.get("schema") != SCHEMA or meta.get("mode", mode) != mode:
             self._drop()
         db.execute(
             "CREATE TABLE IF NOT EXISTS search_docs ("
@@ -156,21 +195,22 @@ class Index:
                 " content='search_docs', content_rowid='rowid',"
                 " tokenize=\"porter unicode61 remove_diacritics 2 categories 'L* N* Co So'\","
                 " prefix='2 3')")
-            db.executescript(f"""
-                CREATE TRIGGER IF NOT EXISTS search_docs_ai AFTER INSERT ON search_docs BEGIN
-                  INSERT INTO search_fts(rowid, {cols}) VALUES (new.rowid, {new});
-                END;
-                CREATE TRIGGER IF NOT EXISTS search_docs_ad AFTER DELETE ON search_docs BEGIN
-                  INSERT INTO search_fts(search_fts, rowid, {cols}) VALUES ('delete', old.rowid, {old});
-                END;
-                CREATE TRIGGER IF NOT EXISTS search_docs_au AFTER UPDATE ON search_docs BEGIN
-                  INSERT INTO search_fts(search_fts, rowid, {cols}) VALUES ('delete', old.rowid, {old});
-                  INSERT INTO search_fts(rowid, {cols}) VALUES (new.rowid, {new});
-                END;
-            """)
+            # One statement per execute(): executescript() would commit the
+            # transaction we are holding.
+            for trigger in (
+                f"CREATE TRIGGER IF NOT EXISTS search_docs_ai AFTER INSERT ON search_docs BEGIN"
+                f" INSERT INTO search_fts(rowid, {cols}) VALUES (new.rowid, {new}); END",
+                f"CREATE TRIGGER IF NOT EXISTS search_docs_ad AFTER DELETE ON search_docs BEGIN"
+                f" INSERT INTO search_fts(search_fts, rowid, {cols})"
+                f" VALUES ('delete', old.rowid, {old}); END",
+                f"CREATE TRIGGER IF NOT EXISTS search_docs_au AFTER UPDATE ON search_docs BEGIN"
+                f" INSERT INTO search_fts(search_fts, rowid, {cols})"
+                f" VALUES ('delete', old.rowid, {old});"
+                f" INSERT INTO search_fts(rowid, {cols}) VALUES (new.rowid, {new}); END",
+            ):
+                db.execute(trigger)
         db.execute("INSERT OR REPLACE INTO search_meta VALUES ('schema', ?)", (SCHEMA,))
         db.execute("INSERT OR REPLACE INTO search_meta VALUES ('mode', ?)", (mode,))
-        db.commit()
 
     def _drop(self) -> None:
         for sql in ("DROP TRIGGER IF EXISTS search_docs_ai", "DROP TRIGGER IF EXISTS search_docs_ad",
@@ -183,10 +223,18 @@ class Index:
 
     def rebuild(self) -> dict:
         """Throw the index away and build it again from every post."""
-        self._drop()
-        self.db.commit()
-        self._ensure()
-        return self.refresh()
+        t0 = time.perf_counter()
+        self._begin()
+        try:
+            self._drop()
+            self._create()
+            counts = self._refresh_locked()
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        counts["seconds"] = time.perf_counter() - t0
+        return counts
 
     # keeping it current ---------------------------------------------------
 
@@ -194,6 +242,18 @@ class Index:
         """Index posts that are new or changed, drop ones that left the roll.
         Returns {"added", "updated", "removed", "unchanged", "seconds"}."""
         t0 = time.perf_counter()
+        self._begin()
+        try:
+            counts = self._refresh_locked()
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        counts["seconds"] = time.perf_counter() - t0
+        return counts
+
+    def _refresh_locked(self) -> dict:
+        """The body of refresh(), inside a transaction the caller holds."""
         library = paths.home() / "library"
         db = self.db
         known = {r[0]: (r[1], r[2]) for r in
@@ -202,42 +262,36 @@ class Index:
         seen = set()
         rows = db.execute(
             "SELECT shortcode, author, caption, taken_at, first_seen FROM items WHERE hidden = 0")
-        try:
-            for sc, author, caption, taken_at, first_seen in rows.fetchall():
-                seen.add(sc)
-                # Built by hand rather than with store.transcript_path(), which
-                # would create a folder for every post just to look.
-                files = _stat_files(library / sc)
-                sig = _signature(author, caption, taken_at, first_seen, files)
-                old = known.get(sc)
-                if old and old[1] == sig:
-                    counts["unchanged"] += 1
-                    continue
-                transcript = _read(library / sc / "transcript.txt") if "transcript.txt" in files else ""
-                visual = _read(library / sc / "visual.txt") if "visual.txt" in files else ""
-                values = (normalize(author or ""), normalize(caption or ""),
-                          normalize(_transcript(transcript)), normalize(_onscreen(visual)),
-                          first_seen or None, taken_at, sig)
-                if old:
-                    db.execute(
-                        "UPDATE search_docs SET author=?, caption=?, transcript=?, onscreen=?,"
-                        " saved_at=?, taken_at=?, sig=? WHERE rowid=?", (*values, old[0]))
-                    counts["updated"] += 1
-                else:
-                    db.execute(
-                        "INSERT INTO search_docs (author, caption, transcript, onscreen,"
-                        " saved_at, taken_at, sig, shortcode) VALUES (?,?,?,?,?,?,?,?)",
-                        (*values, sc))
-                    counts["added"] += 1
-            for sc, (rowid, _) in known.items():
-                if sc not in seen:
-                    db.execute("DELETE FROM search_docs WHERE rowid = ?", (rowid,))
-                    counts["removed"] += 1
-            db.commit()
-        except BaseException:
-            db.rollback()
-            raise
-        counts["seconds"] = time.perf_counter() - t0
+        for sc, author, caption, taken_at, first_seen in rows.fetchall():
+            seen.add(sc)
+            # Built by hand rather than with store.transcript_path(), which
+            # would create a folder for every post just to look.
+            files = _stat_files(library / sc)
+            sig = _signature(author, caption, taken_at, first_seen, files)
+            old = known.get(sc)
+            if old and old[1] == sig:
+                counts["unchanged"] += 1
+                continue
+            transcript = _read(library / sc / "transcript.txt") if "transcript.txt" in files else ""
+            visual = _read(library / sc / "visual.txt") if "visual.txt" in files else ""
+            values = (normalize(author or ""), normalize(caption or ""),
+                      normalize(_transcript(transcript)), normalize(_onscreen(visual)),
+                      first_seen or None, taken_at, sig)
+            if old:
+                db.execute(
+                    "UPDATE search_docs SET author=?, caption=?, transcript=?, onscreen=?,"
+                    " saved_at=?, taken_at=?, sig=? WHERE rowid=?", (*values, old[0]))
+                counts["updated"] += 1
+            else:
+                db.execute(
+                    "INSERT INTO search_docs (author, caption, transcript, onscreen,"
+                    " saved_at, taken_at, sig, shortcode) VALUES (?,?,?,?,?,?,?,?)",
+                    (*values, sc))
+                counts["added"] += 1
+        for sc, (rowid, _) in known.items():
+            if sc not in seen:
+                db.execute("DELETE FROM search_docs WHERE rowid = ?", (rowid,))
+                counts["removed"] += 1
         return counts
 
     # asking it ------------------------------------------------------------
@@ -291,17 +345,20 @@ class Index:
     def _plain_search(self, query, where, args, limit) -> list[Hit]:
         """No FTS5: every term (or phrase) has to appear somewhere in the post,
         as a substring. Ranked by the same field weights, then newest saved."""
-        terms = [t.lower() for t in plain_terms(query)]
+        must, must_not = plain_terms(query)
+        terms = [t.lower() for t in must]
         if not terms:
             return []
         cols = " || ' ' || ".join(f"COALESCE(d.{c}, '')" for c in FIELDS)
-        conds = [f"instr(lower({cols}), ?) > 0" for _ in terms]
+        conds = ([f"instr(lower({cols}), ?) > 0" for _ in terms]
+                 + [f"instr(lower({cols}), ?) = 0" for _ in must_not])
+        terms_and_not = (*terms, *(t.lower() for t in must_not))
         sql = (f"SELECT d.shortcode, i.url, i.author, d.saved_at, d.taken_at,"
                f" {', '.join('d.' + c for c in FIELDS)}"
                f" FROM search_docs d JOIN items i ON i.shortcode = d.shortcode AND i.hidden = 0"
                f" WHERE {' AND '.join(conds + where)} ORDER BY i.saved_seq DESC")
         hits = []
-        for r in self.db.execute(sql, (*terms, *args)):
+        for r in self.db.execute(sql, (*terms_and_not, *args)):
             snippets, score = {}, 0.0
             for f, w, text in zip(FIELDS, WEIGHTS, r[5:]):
                 low = (text or "").lower()
@@ -365,16 +422,14 @@ def _read(path: Path) -> str:
 
 # -- queries ---------------------------------------------------------------
 
-def to_match(query: str) -> str:
-    """Turn what a person types into an FTS5 MATCH expression.
+def _parse(query: str) -> list[str]:
+    """Split a query into quoted FTS5 terms and the operators AND, OR, NOT.
 
-    - words are matched as words, all of them required: `markov chain`
-    - "double quotes" make a phrase: `"markov chain"`
-    - a trailing * makes a prefix: `trans*`, `"markov ch"*`
-    - OR and NOT (in capitals) work as in FTS5: `numpy OR pandas`, `python NOT snake`
-
-    Everything else is quoted, so punctuation in a query never turns into
-    FTS5 syntax. Returns "" when nothing searchable is left.
+    Raises SearchError for anything FTS5 cannot say the way the person meant
+    it: a query that starts with NOT, two operators in a row other than
+    AND NOT (which means the same as NOT), OR NOT, or an operator with nothing
+    on one side. Terms with nothing searchable in them (`!!!`) are dropped
+    first, so `hello NOT !!!` is an error too rather than a search for hello.
     """
     parts: list[str] = []
     for m in _QUERY_PART.finditer(query or ""):
@@ -386,33 +441,62 @@ def to_match(query: str) -> str:
             star = "*" if word.endswith("*") else ""
             phrase = word.rstrip("*")
         text = normalize(phrase).replace('"', " ")
-        if not _has_token(text):
-            continue
-        parts.append(f'"{text}"{star}')
-    # Drop operators that have nothing on one side.
-    while parts and parts[0] in _OPERATORS:
-        parts.pop(0)
-    while parts and parts[-1] in _OPERATORS:
-        parts.pop()
-    cleaned: list[str] = []
+        if _has_token(text):
+            parts.append(f'"{text}"{star}')
+    if not any(p not in _OPERATORS for p in parts):
+        return []  # nothing to search for; operators alone are not worth an error
+    out: list[str] = []
     for p in parts:
-        if p in _OPERATORS and cleaned and cleaned[-1] in _OPERATORS:
+        if p not in _OPERATORS:
+            out.append(p)
             continue
-        cleaned.append(p)
-    return " ".join(cleaned)
-
-
-def plain_terms(query: str) -> list[str]:
-    """The query as substrings, for the fallback without FTS5."""
-    out = []
-    for m in _QUERY_PART.finditer(query or ""):
-        phrase, word = m.group(1), m.group(3)
-        if word is not None and word in _OPERATORS:
-            continue
-        text = normalize((phrase if word is None else word).rstrip("*")).strip()
-        if text:
-            out.append(text)
+        prev = out[-1] if out else None
+        if prev is None:
+            raise SearchError(f"a query cannot start with {p}; put a word first, "
+                              "like: python NOT snake")
+        if prev in _OPERATORS:
+            if prev == "AND" and p == "NOT":
+                out[-1] = "NOT"  # a AND NOT b is a NOT b
+                continue
+            raise SearchError(f"{prev} {p} cannot be searched for; "
+                              "use a word between them, or one of them")
+        out.append(p)
+    if out[-1] in _OPERATORS:
+        raise SearchError(f"{out[-1]} at the end needs a word after it")
     return out
+
+
+def to_match(query: str) -> str:
+    """Turn what a person types into an FTS5 MATCH expression.
+
+    - words are matched as words, all of them required: `markov chain`
+    - "double quotes" make a phrase: `"markov chain"`
+    - a trailing * makes a prefix: `trans*`, `"markov ch"*`
+    - OR and NOT (in capitals) work as in FTS5: `numpy OR pandas`,
+      `python NOT snake`, `python AND NOT snake`
+
+    Everything else is quoted, so punctuation in a query never turns into
+    FTS5 syntax. Returns "" when nothing searchable is left; raises
+    SearchError when the operators cannot be read (see `_parse`).
+    """
+    return " ".join(_parse(query))
+
+
+def plain_terms(query: str) -> tuple[list[str], list[str]]:
+    """The query as substrings for the fallback without FTS5:
+    (must appear, must not appear). OR needs FTS5."""
+    must, must_not = [], []
+    negate = False
+    for p in _parse(query):
+        if p == "OR":
+            raise SearchError("OR needs SQLite's FTS5, which this Python does not have")
+        if p == "NOT":
+            negate = True
+        elif p != "AND":
+            text = p.rstrip("*").strip('"').strip()
+            (must_not if negate else must).append(text)
+            negate = False
+    return must, must_not
 
 
 def _has_token(text: str) -> bool:
