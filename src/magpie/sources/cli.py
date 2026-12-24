@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+from ..argtypes import positive
 from ..store import Store
 from . import bridge, daemon, export, feed
 from .sync import run_sync
@@ -121,7 +122,7 @@ def cmd_bridge(args) -> int:
 def register(sub) -> None:
     p = sub.add_parser("sync", help="list Saved posts from the logged-in browser into the library")
     how = p.add_mutually_exclusive_group()
-    how.add_argument("--limit", type=int, metavar="N",
+    how.add_argument("--limit", type=positive, metavar="N",
                      help="look at the N most recently saved posts and stop")
     how.add_argument("--all", action="store_true",
                      help="walk the whole saved history, slowly")

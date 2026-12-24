@@ -3,6 +3,7 @@
 import sys
 import time
 
+from ..argtypes import positive
 from ..store import Store
 
 
@@ -141,7 +142,7 @@ def cmd_copy(args) -> int:
 def register(sub) -> None:
     def add(name, func, help_, last_default=None, whisper=False, retry=True):
         p = sub.add_parser(name, help=help_)
-        p.add_argument("--last", type=int, default=last_default, metavar="N",
+        p.add_argument("--last", type=positive, default=last_default, metavar="N",
                        help="only the N most recently saved items"
                        + (f" (default {last_default})" if last_default else " (default: all)"))
         if retry:
@@ -168,7 +169,7 @@ def register(sub) -> None:
 
     p = sub.add_parser("look", help="read on-screen text and what is shown, with a local "
                                     "vision model (Ollama)")
-    p.add_argument("--last", type=int, metavar="N",
+    p.add_argument("--last", type=positive, metavar="N",
                    help="only the N most recently saved items (default: all)")
     p.add_argument("--redo", action="store_true", help="look again at posts already read")
     p.add_argument("--model", help="Ollama vision model (default qwen3.5:9b, "
@@ -178,7 +179,7 @@ def register(sub) -> None:
 
     p = sub.add_parser("comments", help="save the creator's and the most liked comments "
                                         "(through the browser extension)")
-    p.add_argument("--last", type=int, metavar="N",
+    p.add_argument("--last", type=positive, metavar="N",
                    help="only the N most recently saved items (default: all)")
     p.add_argument("--redo", action="store_true", help="fetch again for posts already done")
     p.add_argument("shortcodes", nargs="*", metavar="SHORTCODE")

@@ -1,5 +1,6 @@
 """`magpie free`, `magpie remove`, `magpie unsave`."""
 
+from ..argtypes import not_negative
 from ..store import Store
 from . import UnsaveStopped, free, older_than, remove, unsave
 
@@ -38,7 +39,7 @@ def cmd_unsave(args) -> int:
 def register(sub) -> None:
     p = sub.add_parser("free", help="delete video files to save space; transcripts stay")
     p.add_argument("shortcodes", nargs="*", metavar="SHORTCODE")
-    p.add_argument("--keep", type=int, metavar="N",
+    p.add_argument("--keep", type=not_negative, metavar="N",
                    help="free every video older than the N most recently saved")
     p.set_defaults(func=cmd_free)
 
