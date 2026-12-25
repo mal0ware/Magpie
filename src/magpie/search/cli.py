@@ -5,6 +5,7 @@ import sys
 import time
 from datetime import datetime
 
+from ..argtypes import positive
 from ..store import Store
 from . import CLOSE, OPEN, Index, SearchError, parse_day
 
@@ -97,7 +98,7 @@ def register(sub) -> None:
     p.add_argument("--until", metavar="YYYY-MM-DD", help="saved on or before this day")
     p.add_argument("--posted-since", metavar="YYYY-MM-DD", help="posted on or after this day")
     p.add_argument("--posted-until", metavar="YYYY-MM-DD", help="posted on or before this day")
-    p.add_argument("--limit", type=int, default=20, metavar="N", help="at most N results (default 20)")
+    p.add_argument("--limit", type=positive, default=20, metavar="N", help="at most N results (default 20)")
     p.add_argument("--json", action="store_true", help="print the results as JSON")
     p.add_argument("--rebuild", action="store_true",
                    help="throw the search index away and build it again first")

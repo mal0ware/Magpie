@@ -13,6 +13,7 @@ from argparse import Namespace
 from pathlib import Path
 
 from . import store
+from .argtypes import not_negative
 from .pipeline import cli as pipeline_cli
 from .sources import bridge
 from .sources import cli as sources_cli
@@ -222,7 +223,7 @@ def cmd_uninstall(args) -> int:
 
 def register(sub) -> None:
     p = sub.add_parser("setup", help="set everything up and open the camera roll")
-    p.add_argument("--pull", type=int, default=0, metavar="N",
+    p.add_argument("--pull", type=not_negative, default=0, metavar="N",
                    help="also download and transcribe your newest N now "
                         "(default: none; thumbnails only)")
     p.add_argument("--no-login", action="store_true",

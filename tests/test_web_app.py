@@ -176,6 +176,8 @@ def test_action_runs_the_cli_command_and_reports_progress(client, monkeypatch):
 def test_real_commands_are_the_cli_subcommands():
     assert seams.command("sync", {})[1:] == ["-m", "magpie.cli", "sync"]
     assert seams.command("pull", {"last": 5})[1:] == ["-m", "magpie.cli", "pull", "--last", "5"]
+    # 0 is passed on, so the command refuses it. It used to turn into --all.
+    assert seams.command("pull", {"last": 0})[1:] == ["-m", "magpie.cli", "pull", "--last", "0"]
 
 
 def test_only_loopback_host_names_are_served(home):

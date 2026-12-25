@@ -93,12 +93,12 @@ ACTIONS = {
     "unsave": ("manage", lambda opts: ["unsave", *_codes(opts)]),
     "sync": ("sources", lambda opts: ["sync"]),
     # "shortcodes" is a click on a post: just that one. No "last" means the
-    # whole library: the Pull button catches up on everything not downloaded.
+    # whole library, and 0 is refused by the command: the Pull button catches up on everything not downloaded.
     # A click on one post should play it soon: the slow extras (reading the
     # screen, comments) wait for the Pull button.
     "pull": ("pipeline", lambda opts: ["pull", "--no-look", "--no-comments", *_codes(opts)]
              if "shortcodes" in opts
-             else ["pull", "--last", str(int(opts["last"]))] if opts.get("last")
+             else ["pull", "--last", str(int(opts["last"]))] if opts.get("last") is not None
              else ["pull", "--all"]),
 }
 
