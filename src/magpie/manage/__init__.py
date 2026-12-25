@@ -25,6 +25,23 @@ def _items(store: Store, shortcodes: Iterable[str]) -> list[Item]:
     return [i for i in found if i and not i.hidden]
 
 
+def _has_video(item: Item) -> bool:
+    return item.media_status == DONE and paths.video_path(item.shortcode).is_file()
+
+
+def freeable(store: Store, shortcodes: Iterable[str]) -> list[Item]:
+    """The items whose video `free` would delete."""
+    return [i for i in _items(store, shortcodes)
+            if _has_video(i) and i.transcript_status != PENDING]
+
+
+def empties(store: Store, shortcodes: Iterable[str]) -> int:
+    """How many videos would go, if freeing these leaves none that could still
+    be freed. 0 when some video would stay, or when nothing would go."""
+    going = len(freeable(store, shortcodes))
+    return going if going == len(freeable(store, older_than(store, 0))) else 0
+
+
 def free(store: Store, shortcodes: Iterable[str],
          log: Callable[[str], None] = lambda s: None) -> tuple[int, int]:
     """Delete the video file of each item, keeping its thumbnail, caption and
@@ -32,12 +49,12 @@ def free(store: Store, shortcodes: Iterable[str],
     the transcript could never be made afterwards. Returns (videos freed, bytes)."""
     count = size = 0
     for item in _items(store, shortcodes):
-        video = paths.video_path(item.shortcode)
-        if item.media_status != DONE or not video.is_file():
+        if not _has_video(item):
             continue
         if item.transcript_status == PENDING:
             log(f"{item.shortcode}: kept, it has not been transcribed yet")
             continue
+        video = paths.video_path(item.shortcode)
         size += video.stat().st_size
         video.unlink()
         store.set_media(item.shortcode, FREED)

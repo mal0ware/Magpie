@@ -35,7 +35,7 @@ Videos are nearly all of the disk space. Transcripts, captions and thumbnails ar
 | **Remove** | Takes the post out of the roll and deletes its files from your computer. Sync will not bring it back. | Yes |
 | **Unsave** | Unsaves the post on Instagram, then removes it from the roll. | No |
 
-**Free old videos…** does the first one in bulk: it asks how many of your newest saves should keep their video and frees the rest.
+**Free old videos…** does the first one in bulk: it asks how many of your newest saves should keep their video and frees the rest. If your number would delete every video, it says how many and asks again.
 
 A video that has not been transcribed yet is never freed, because its transcript could not be made afterwards. Run Pull first.
 

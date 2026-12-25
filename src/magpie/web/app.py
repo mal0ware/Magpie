@@ -187,6 +187,22 @@ async def search(request: Request):
         for h in hits if found.get(h.shortcode)]})
 
 
+async def free_preview(request: Request):
+    """GET /api/free?keep=N: what "Free old videos" would delete. Deletes nothing."""
+    from .. import manage
+
+    try:
+        keep = int(request.query_params.get("keep", ""))
+    except ValueError:
+        keep = -1
+    if keep < 0:
+        return _error(400, "keep must be a whole number")
+    with _store() as s:
+        codes = manage.older_than(s, keep)
+        return JSONResponse({"videos": len(manage.freeable(s, codes)),
+                             "all": manage.empties(s, codes) > 0})
+
+
 async def actions(request: Request):
     return JSONResponse({"available": seams.available(),
                          "job": request.app.state.jobs.snapshot()})
@@ -211,6 +227,7 @@ def create_app() -> Starlette:
             Route("/api/items/{shortcode}", item),
             Route("/api/merged", merged, methods=["POST"]),
             Route("/api/search", search),
+            Route("/api/free", free_preview),
             Route("/api/actions", actions),
             Route("/api/actions/{name}", run_action, methods=["POST"]),
             Route("/media/{shortcode}/{name:str}", media),

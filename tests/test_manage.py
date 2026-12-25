@@ -139,3 +139,38 @@ def test_remove_accepts_a_shortcode_that_starts_with_a_dash(lib):
     lib.add_listing([Item(shortcode="-x9", url="u")])
     assert cli.main(["remove", "--", "-x9"]) == 0
     assert lib.get("-x9").hidden == 1
+
+
+# -- deleting every video needs a second yes -----------------------------------
+
+@pytest.mark.parametrize("keep", ["0", "1"])  # e, the newest, has no video, so 1 leaves nothing either
+def test_a_number_that_leaves_no_video_is_refused_without_all(lib, keep, capsys):
+    lib.set_transcript("d", DONE)
+    assert cli.main(["free", "--keep", keep]) == 1
+    said = capsys.readouterr().out
+    assert "4 videos" in said and "--all" in said
+    assert all(video_path(c).exists() for c in "abcd")
+    assert cli.main(["free", "--keep", keep, "--all"]) == 0
+    assert not any(video_path(c).exists() for c in "abcd")
+
+
+def test_a_video_that_is_only_kept_for_lack_of_a_transcript_does_not_hide_the_question(lib):
+    assert cli.main(["free", "--keep", "0"]) == 1  # d stays either way
+    assert all(video_path(c).exists() for c in "abcd")
+
+
+def test_no_second_yes_when_a_video_stays_or_none_would_go(lib):
+    assert manage.empties(lib, manage.older_than(lib, 3)) == 0
+    assert cli.main(["free", "--keep", "3"]) == 0  # c stays
+    assert cli.main(["free", "--keep", "100"]) == 0
+
+
+def test_posts_named_one_by_one_need_no_second_yes(lib):
+    assert cli.main(["free", "a", "b", "c"]) == 0
+    assert not video_path("a").exists()
+
+
+def test_the_page_passes_the_second_yes_on_only_when_it_is_really_true():
+    assert seams.command("free", {"keep": 0})[3:] == ["free", "--keep", "0"]
+    assert seams.command("free", {"keep": 0, "all": True})[3:] == ["free", "--keep", "0", "--all"]
+    assert seams.command("free", {"keep": 0, "all": "yes"})[3:] == ["free", "--keep", "0"]

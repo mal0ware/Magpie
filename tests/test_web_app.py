@@ -231,3 +231,13 @@ def test_the_page_names_its_script_by_version(client):
     html = client.get("/").text
     assert "/static/app.js?v=" in html and "/static/app.css?v=" in html
     assert '"/static/app.js"' not in html
+
+
+def test_page_can_ask_what_a_keep_number_would_delete(client, library):
+    assert client.get("/api/free?keep=0").json() == {"videos": 4, "all": True}
+    assert client.get("/api/free?keep=1").json() == {"videos": 4, "all": True}  # e has no video
+    assert client.get("/api/free?keep=2").json() == {"videos": 3, "all": False}
+    assert client.get("/api/free?keep=9").json() == {"videos": 0, "all": False}
+    for bad in ("", "?keep=", "?keep=-1", "?keep=x"):
+        assert client.get(f"/api/free{bad}").status_code == 400
+    assert all(store.video_path(c).exists() for c in "abcd")  # asking deletes nothing

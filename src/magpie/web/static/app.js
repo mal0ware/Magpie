@@ -540,7 +540,7 @@ for (const name of Object.keys(ASK)) {
     if (codes.length && confirm(ASK[name](codes.length))) runJob(name, { shortcodes: codes });
   };
 }
-$("freeOld").onclick = () => {
+$("freeOld").onclick = async () => {
   const answer = prompt(`Keep the videos of how many of your newest saves?
 
 Older posts keep their thumbnail, caption and transcript, but their video files are deleted.`, "100");
@@ -549,7 +549,12 @@ Older posts keep their thumbnail, caption and transcript, but their video files 
   if (!answer.trim()) return toast("Type a whole number");
   const keep = Number(answer);
   if (!Number.isInteger(keep) || keep < 0) return toast("Type a whole number");
-  runJob("free", { keep });
+  // Without an answer here, the command itself still refuses to delete every video.
+  const would = await api(`/api/free?keep=${keep}`).catch(() => ({}));
+  if (would.all && !confirm(`This deletes every video that can be freed: ${plural(would.videos, "video")}. None of them will play here any more.
+
+Delete them all?`)) return;
+  runJob("free", { keep, all: would.all === true });
 };
 
 pollActions(false);

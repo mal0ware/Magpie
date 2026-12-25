@@ -15,7 +15,7 @@ Everything the page does is also a command. Run them from inside the `Magpie` fo
 | `comments` | Saves the creator's and the most liked comments. `--last N`, `--redo`. |
 | `search QUERY` | Searches captions, transcripts and on-screen text. See [search](search.md). |
 | `copy` | Puts the merged text of the last 30 on the clipboard. `--last N` changes the count, `--stdout` prints it too. Windows only. |
-| `free SHORTCODE...` | Deletes those posts' video files. `free --keep N` frees every video older than your newest N saves. |
+| `free SHORTCODE...` | Deletes those posts' video files. `free --keep N` frees every video older than your newest N saves. If that would delete every video, it refuses unless you add `--all`. |
 | `remove SHORTCODE...` | Takes posts out of the roll and deletes their files. |
 | `unsave SHORTCODE...` | Unsaves posts on Instagram, then removes them from the roll. |
 | `import saved_posts.json` | Adds saves from an Instagram data export. |

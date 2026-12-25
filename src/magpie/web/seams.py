@@ -82,7 +82,8 @@ def _codes(opts: dict) -> list[str]:
 def _free(opts: dict) -> list[str]:
     keep = opts.get("keep")
     if isinstance(keep, int) and not isinstance(keep, bool) and keep >= 0:
-        return ["free", "--keep", str(keep)]
+        # The command refuses to delete every video unless the page asked a second time.
+        return ["free", "--keep", str(keep), *(["--all"] if opts.get("all") is True else [])]
     return ["free", *_codes(opts)]
 
 
