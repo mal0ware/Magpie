@@ -545,6 +545,8 @@ $("freeOld").onclick = () => {
 
 Older posts keep their thumbnail, caption and transcript, but their video files are deleted.`, "100");
   if (answer == null) return;
+  // Number("") is 0, which would delete every video
+  if (!answer.trim()) return toast("Type a whole number");
   const keep = Number(answer);
   if (!Number.isInteger(keep) || keep < 0) return toast("Type a whole number");
   runJob("free", { keep });
